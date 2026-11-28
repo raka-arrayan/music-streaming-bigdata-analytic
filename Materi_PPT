@@ -1,0 +1,157 @@
+# MATERI PRESENTASI: ARCHITECTURE & BIG DATA ANALYTICS
+## Sistem Analisis Skala Besar Riwayat Pemutaran dan Karakteristik Musik (*Music Streaming & User Listening Behavior Analytics*)
+
+> **Petunjuk Penggunaan:**  
+> Berkas ini disusun khusus dalam bentuk poin-poin terstruktur (*bullet points*) yang ringkas, padat, dan profesional sehingga dapat **langsung disalin (*copy-paste*) ke dalam slide PowerPoint (PPT)**.
+
+---
+
+### SLIDE 1: JUDUL PRESENTASI
+- **Judul:** Sistem Analisis Skala Besar Riwayat Pemutaran dan Karakteristik Musik
+- **Sub-judul:** Perancangan Arsitektur Big Data 5-Layer Menggunakan Hadoop HDFS, Apache Spark, dan Streamlit
+- **Studi Kasus:** Million Song Dataset + Spotify + Last.fm (9,71 Juta Log Pemutaran)
+- **Mata Kuliah:** Teknologi Big Data
+- **Kelompok:** `[Isi Nomor/Nama Kelompok]`
+- **Anggota:**
+  - `[Nama Anggota 1]` - `[NPM]`
+  - `[Nama Anggota 2]` - `[NPM]`
+  - `[Nama Anggota 3]` - `[NPM]`
+
+---
+
+### SLIDE 2: LATAR BELAKANG
+- **Ledakan Data Industri Musik Digital:**
+  - Platform streaming modern (Spotify, Apple Music) menghasilkan jutaan log interaksi pendengar (*listening scrobbles*) setiap hari.
+- **Kebutuhan Penggabungan Data Kompleks:**
+  - Data konsumsi tidak cukup hanya disimpan sebagai log mentah; perlu dihubungkan (*join*) dengan metadata katalog lagu, genre, dan fitur sinyal audio.
+- **Tuntutan Pengambilan Keputusan Bisnis Cepat:**
+  - Industri membutuhkan wawasan instan mengenai lagu yang sedang tren, segmentasi karakteristik lagu populer (*danceability*, durasi), dan loyalitas pendengar untuk strategi kurasi *playlist* serta promosi musisi.
+- **Tantangan Komputasi Skala Besar:**
+  - Membutuhkan sistem pemrosesan terdistribusi yang efisien untuk memproses jutaan rekaman tanpa menyebabkan hambatan memori atau *downtime*.
+
+---
+
+### SLIDE 3: OBJEKTIF CASE STUDY - RUMUSAN MASALAH
+1. **Skalabilitas Operasi Join & Agregasi:**
+   - Bagaimana memproses penggabungan (*join*) data riwayat dengar berukuran 9,71 juta baris dengan data katalog lagu secara cepat dan hemat sumber daya?
+2. **Identifikasi Tren & Dominasi Musik:**
+   - Siapa musisi dan lagu terpopuler, serta bagaimana distribusi konsumsi musik antar-genre dan lintas dekade (1950–2025)?
+3. **Analisis Karakteristik Fitur Audio:**
+   - Apakah lagu dengan tingkat kelayakan berdansa (*danceability*) tinggi memiliki frekuensi pemutaran yang lebih dominan dibanding lagu bertempo lambat?
+4. **Penyajian Data Berlatensi Rendah (*Sub-Second Serving*):**
+   - Bagaimana menyajikan hasil agregasi big data ke antarmuka dashboard eksekutif agar tetap interaktif tanpa harus menghitung ulang data mentah?
+
+---
+
+### SLIDE 4: OBJEKTIF CASE STUDY - TUJUAN PENELITIAN
+1. **Merancang Arsitektur 5-Layer End-to-End:**
+   - Membangun arsitektur Big Data terpadu mulai dari *Data Source*, *Storage*, *Processing*, *Serving*, hingga *Visualization*.
+2. **Implementasi Optimasi Komputasi Terdistribusi:**
+   - Menerapkan teknik *Broadcast Hash Join* dan *Feature Pruning* menggunakan **Apache Spark** untuk memangkas waktu pemrosesan log 9,71 juta baris hingga di bawah 65 detik.
+3. **Mengekstraksi Wawasan Bisnis Deskriptif & Diagnostik:**
+   - Menghasilkan ringkasan analitik musisi terpopuler, dinamika preferensi genre, tren rilis historis, dan korelasi *danceability*.
+4. **Membangun Dashboard Interaktif & Audio Preview:**
+   - Menyajikan dashboard web berbasis **Streamlit** dengan metrik KPI, filter multi-dimensi, dan widget pemutar cuplikan audio 30 detik Spotify.
+
+---
+
+### SLIDE 5: WHY BIG DATA?
+- **Kegagalan RDBMS Konvensional pada Skala Ini:**
+  - **Disk I/O Thrashing:** Eksekusi `JOIN` dan `GROUP BY` antara tabel transaksi 9,71 juta baris dengan tabel metadata pada RDBMS single-node (MySQL/PostgreSQL) melampaui kapasitas *buffer pool* RAM, memicu penulisan file sementara ke disk yang memperlambat kueri hingga puluhan menit/gagal.
+  - **Skema Kaku (*Rigid Schema*):** Metadata musik mengandung atribut semi-terstruktur seperti daftar *tags* bebas Last.fm dan nilai anomali/kosong yang sulit diakomodasi skema ketat RDBMS.
+- **Keunggulan Solusi Big Data (Hadoop & Spark):**
+  - **Penyimpanan Terdistribusi (HDFS):** Data mentah dipartisi menjadi blok-blok 128 MB yang aman dan dapat dibaca paralel.
+  - **Komputasi In-Memory (Apache Spark):** Pemrosesan berbasis DAG (Directed Acyclic Graph) meminimalkan I/O disk, berjalan 10–100x lebih cepat dibanding MapReduce klasik.
+  - **Kemudahan Skalabilitas Horizontal (*Scale-Out*):** Arsitektur siap diskalakan ke multi-node klaster jika data meningkat 10x hingga 100x tanpa perlu merombak ulang basis kode.
+
+---
+
+### SLIDE 6: ANALISIS 3V (VOLUME, VELOCITY, VARIETY)
+- **1. Volume (Ukuran Data Masif):**
+  - **Data Transaksi (`User Listening History.csv`):** 9.711.301 baris (~602,52 MB).
+  - **Data Metadata (`Music Info.csv`):** 50.683 baris (~14,99 MB, 10 atribut terpilih).
+  - **Total Input Mentah:** 9.761.984 baris (~617,51 MB), setara 5 blok fisik HDFS (@ 128 MB/blok); mengembang menjadi 1,5–2 GB saat di-deserialisasi di RAM.
+- **2. Velocity (Kecepatan Pemrosesan & Akses):**
+  - **Pola Aliran:** *End-of-Day Batch Processing* (pemrosesan akumulasi harian).
+  - **Kecepatan ETL & Agregasi:** Pemrosesan Spark tuntas dalam **40–65 detik** (*throughput* komputasi ~150.000 baris/detik).
+  - **Kecepatan Penyajian (*Serving*):** Akses dashboard web berlatensi **< 1 detik** (*sub-second*) menggunakan teknik *caching in-memory*.
+- **3. Variety (Keberagaman Format & Tipe Data):**
+  - **Data Terstruktur:** ID relasional (`track_id`, `user_id`, `playcount`).
+  - **Data Numerik Kontinu:** Indeks audio Spotify (`danceability` skala 0.0–1.0).
+  - **Data Temporal & Diskrit:** Tahun rilis (`year`), durasi (`duration_ms`).
+  - **Data Semi-Terstruktur / Teks Bebas:** Genre musik dan *tags* kata kunci Last.fm.
+  - **Data Multimedia:** Tautan audio streaming MP3 30 detik (`spotify_preview_url`).
+
+---
+
+### SLIDE 7: TEKNOLOGI BIG DATA YANG DIGUNAKAN
+- **Infrastruktur & OS:**
+  - **Linux Ubuntu VM (Single-Node Klaster):** Lingkungan server terisolasi dengan 4 vCPU dan 8 GB RAM.
+  - **OpenJDK 11:** Java Virtual Machine (JVM) pendukung runtime Hadoop dan Apache Spark.
+- **Storage Layer:**
+  - **Hadoop HDFS (Hadoop Distributed File System):** Media penyimpanan terdistribusi untuk menjamin redundansi dan *partitioned block access* data mentah.
+- **Processing Layer:**
+  - **Apache Spark (PySpark 4.3.0):** Mesin pemrosesan paralel *in-memory* dengan DAG engine untuk tahap pembersihan, transformasi, join, dan agregasi.
+- **Serving Layer:**
+  - **Local Analytical CSV Data Mart (via `coalesce(1)`):** Repositori data ringkas terstruktur yang siap dibaca instan tanpa membebani storage.
+- **Visualization & Presentation Layer:**
+  - **Streamlit (v1.67.0):** Framework antarmuka web interaktif berbasis Python yang ringan dan cepat.
+  - **Plotly Express:** Pustaka visualisasi grafik interaktif (Bar Chart, Pie Chart, Trend Area).
+  - **HTML5 Audio Engine (`st.audio`):** Pemutar audio *native* untuk memainkan cuplikan lagu Spotify.
+
+---
+
+### SLIDE 8: ARSITEKTUR SISTEM (LAYERED ARCHITECTURE)
+Arsitektur dirancang menggunakan pola **5-Layer Architecture**:
+
+1. **Data Source Layer (CSV Files):**
+   - Berkas mentah transaksi: `User Listening History.csv` (9,71 juta baris).
+   - Berkas katalog musik: `Music Info.csv` (50,6 ribu baris).
+2. **Storage Layer (Hadoop HDFS):**
+   - Jalur direktori HDFS: `/user/bigdata/music/` dan `/user/bigdata/meta/`.
+   - Penyimpanan data terfragmentasi dalam blok-blok fisik 128 MB.
+3. **Processing Layer (Apache Spark / PySpark):**
+   - Mesin komputasi: PySpark Session dengan konfigurasi RAM 4 GB Driver + 4 GB Executor.
+   - Fitur utama: *Feature Pruning*, penanganan *Missing Value*, serta **Broadcast Hash Join**.
+4. **Serving Layer (Analytical Data Mart):**
+   - Direktori lokal: `output_serving/`.
+   - 5 Tabel Agregat Ringkas: `top_artists.csv`, `top_tracks.csv`, `genre_analytics.csv`, `year_trends.csv`, dan `audio_metrics.csv`.
+5. **Visualization Layer (Streamlit Web Dashboard):**
+   - Server frontend berjalan di port 8501.
+   - Komponen: 4 Kartu KPI, 4 Tab Navigasi, Filter Sidebar dinamis, dan Spotify Audio Previewer.
+
+---
+
+### SLIDE 9: ALUR KERJA SISTEM (END-TO-END WORKFLOW)
+- **Tahap 1: Ingestion & Storage:**
+  - Log riwayat pemutaran dan metadata lagu diunggah ke media penyimpanan terdistribusi HDFS menggunakan perintah `hdfs dfs -put`.
+- **Tahap 2: Feature Pruning & Cleansing (Spark):**
+  - PySpark membaca data mentah dengan *schema enforcement*.
+  - Memfilter transaksi anomali (`playcount <= 0`, `track_id null`).
+  - Memilih 10 kolom esensial dari metadata, mengisi *missing value* dengan nilai fallback standar, dan memfilter tahun rilis 1950–2025.
+- **Tahap 3: Distributed Broadcast Hash Join:**
+  - Metadata lagu (14,99 MB) di-*broadcast* ke setiap *worker memory*, lalu digabungkan dengan log riwayat (9,71 juta baris) tanpa *data shuffling* jaringan.
+- **Tahap 4: Multi-Metric Aggregations:**
+  - Spark mengeksekusi 5 komputasi paralel: top artist, top 100 tracks, profil genre, tren tahun rilis, dan segmentasi danceability.
+- **Tahap 5: Data Mart Exporting (Serving):**
+  - Menggabungkan partisi akhir via `.coalesce(1)` dan mengekspor hasil ke berkas CSV terstruktur beserta berkas penanda `_SUCCESS`.
+- **Tahap 6: Interactive Visualization & Audio Preview:**
+  - Streamlit membaca tabel ringkas dengan optimasi `@st.cache_data`, merender grafik Plotly secara reaktif, dan menyajikan streaming audio cuplikan lagu 30 detik.
+
+---
+
+### SLIDE 10: IMPLEMENTASI SISTEM (SLIDE TANGKAPAN LAYAR / SCREENSHOT)
+> *Halaman ini disiapkan sebagai tempat meletakkan tangkapan layar (screenshot) bukti eksekusi implementasi sistem.*
+
+- **Screenshot 1: Eksekusi Pipeline PySpark di Terminal Linux**
+  - *Panduan Tangkapan Layar:* Masukkan tangkapan layar terminal saat menjalankan `python3 processing_music.py` yang memperlihatkan log proses 1/5 s.d. 5/5 dan tulisan `Eksekusi Pipeline ETL Selesai dalam XX.XX detik!`.
+- **Screenshot 2: Validasi Audit Integritas Output (`audit_output.py`)**
+  - *Panduan Tangkapan Layar:* Masukkan tangkapan layar output `python3 audit_output.py` dengan status kelima tabel bertanda `[OK]` dan `_SUCCESS Valid`.
+- **Screenshot 3: Dashboard Eksekutif - Overview & Top Tracks (Tab 1)**
+  - *Panduan Tangkapan Layar:* Masukkan tangkapan layar dashboard Streamlit bagian atas yang menampilkan 4 Kartu KPI dan grafik horizontal Bar Chart musisi/lagu teratas.
+- **Screenshot 4: Widget Cuplikan Audio Interaktif (Spotify Audio Player)**
+  - *Panduan Tangkapan Layar:* Masukkan tangkapan layar dropdown pemilihan lagu dan pemutar audio HTML5 yang sedang aktif memutar lagu di Tab 1.
+- **Screenshot 5: Analisis Genre & Tren Lintas Dekade (Tab 2 & Tab 3)**
+  - *Panduan Tangkapan Layar:* Masukkan tangkapan layar Pie Chart persebaran genre musik dan Area Chart evolusi tren pemutaran serta *danceability* dari tahun 1950 hingga 2025.
+- **Screenshot 6: Interaktivitas Filter Sidebar**
+  - *Panduan Tangkapan Layar:* Masukkan tangkapan layar saat slider rentang tahun atau filter genre diubah di panel kiri dan grafik otomatis ter-update secara instan.
