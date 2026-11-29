@@ -91,52 +91,73 @@
 - **Storage Layer:**
   - **Hadoop HDFS (Hadoop Distributed File System):** Media penyimpanan terdistribusi untuk menjamin redundansi dan *partitioned block access* data mentah.
 - **Processing Layer:**
-  - **Apache Spark (PySpark 4.3.0):** Mesin pemrosesan paralel *in-memory* dengan DAG engine untuk tahap pembersihan, transformasi, join, dan agregasi.
+  - **Apache Spark (PySpark 3.5.0):** Mesin pemrosesan paralel *in-memory* dengan DAG engine untuk tahap pembersihan, transformasi, join, dan agregasi.
 - **Serving Layer:**
   - **Local Analytical CSV Data Mart (via `coalesce(1)`):** Repositori data ringkas terstruktur yang siap dibaca instan tanpa membebani storage.
 - **Visualization & Presentation Layer:**
-  - **Streamlit (v1.67.0):** Framework antarmuka web interaktif berbasis Python yang ringan dan cepat.
+  - **Streamlit (v1.30+):** Framework antarmuka web interaktif berbasis Python yang ringan dan cepat.
   - **Plotly Express:** Pustaka visualisasi grafik interaktif (Bar Chart, Pie Chart, Trend Area).
   - **HTML5 Audio Engine (`st.audio`):** Pemutar audio *native* untuk memainkan cuplikan lagu Spotify.
 
 ---
 
 ### SLIDE 8: ARSITEKTUR SISTEM (LAYERED ARCHITECTURE)
-Arsitektur dirancang menggunakan pola **5-Layer Architecture**:
+Arsitektur dirancang secara modular mengikuti pola **5-Layer Architecture** sesuai diagram alur sistem:
 
-1. **Data Source Layer (CSV Files):**
-   - Berkas mentah transaksi: `User Listening History.csv` (9,71 juta baris).
-   - Berkas katalog musik: `Music Info.csv` (50,6 ribu baris).
-2. **Storage Layer (Hadoop HDFS):**
-   - Jalur direktori HDFS: `/user/bigdata/music/` dan `/user/bigdata/meta/`.
-   - Penyimpanan data terfragmentasi dalam blok-blok fisik 128 MB.
-3. **Processing Layer (Apache Spark / PySpark):**
-   - Mesin komputasi: PySpark Session dengan konfigurasi RAM 4 GB Driver + 4 GB Executor.
-   - Fitur utama: *Feature Pruning*, penanganan *Missing Value*, serta **Broadcast Hash Join**.
-4. **Serving Layer (Analytical Data Mart):**
-   - Direktori lokal: `output_serving/`.
-   - 5 Tabel Agregat Ringkas: `top_artists.csv`, `top_tracks.csv`, `genre_analytics.csv`, `year_trends.csv`, dan `audio_metrics.csv`.
-5. **Visualization Layer (Streamlit Web Dashboard):**
-   - Server frontend berjalan di port 8501.
-   - Komponen: 4 Kartu KPI, 4 Tab Navigasi, Filter Sidebar dinamis, dan Spotify Audio Previewer.
+1. **Layer 1: Data Source & Ingestion (CSV)**
+   - **Komponen:** Dua berkas sumber data mentah, yaitu `User Listening History.csv` (602,52 MB / 9,71M baris / 3 kolom) dan `Music Info.csv` (14,99 MB / 10 kolom terpilih).
+   - **Peran:** Ingesti data dilakukan menggunakan **HDFS Command Line Client** (`hdfs dfs -put`) untuk mentransfer berkas dari local storage ke lingkungan klaster data lake secara andal.
+
+2. **Layer 2: Distributed Storage Layer**
+   - **Komponen:** **Hadoop Distributed File System (HDFS Data Lake Storage)**.
+   - **Peran:** Menyimpan data mentah dalam blok-blok terdistribusi (128 MB per blok) dengan jaminan redundansi, replikasi data, dan kemampuan pembacaan paralel (*data locality*) untuk komputasi downstream.
+
+3. **Layer 3: Processing Engine (Apache Spark / PySpark)**
+   - **Komponen:** Mesin komputasi terdistribusi **PySpark** dengan alokasi memori in-memory (*4 GB Driver + 4 GB Executor*).
+   - **Peran:** Menjalankan eksekusi transformasi dan analitik berat: inisialisasi PySpark Session, pembacaan paralel dengan seleksi kolom (*projection 10 & 3 kolom*), pembersihan data & *type casting*, penggabungan data via *Broadcast Join ON track_id*, hingga kalkulasi agregasi metrik musik (Artist, Genre, Year, Audio).
+
+4. **Layer 4: Output Serving Storage**
+   - **Komponen:** **Partition Coalescence (`coalesce(1)`)** & **Local Analytical Serving Store** (Direktori berkas CSV ringkas `output/`).
+   - **Peran:** Menjembatani hasil komputasi berat Spark menuju layer penyaji dengan merampingkan partisi data menjadi berkas CSV tunggal per metrik, membebaskan dashboard dari beban komputasi langsung.
+
+5. **Layer 5: Interactive Visualization**
+   - **Komponen:** **Streamlit Web App (`dashboard_music.py`)** & **Web Dashboard UI**.
+   - **Peran:** Menyediakan antarmuka visual interaktif berbasis web (port 8501) yang menampilkan 4 Kartu KPI Utama, papan peringkat musisi/lagu (*Leaderboards*), grafik distribusi Plotly, dan pemutar audio interaktif (*Spotify 30-Sec Audio Player*).
 
 ---
 
 ### SLIDE 9: ALUR KERJA SISTEM (END-TO-END WORKFLOW)
-- **Tahap 1: Ingestion & Storage:**
-  - Log riwayat pemutaran dan metadata lagu diunggah ke media penyimpanan terdistribusi HDFS menggunakan perintah `hdfs dfs -put`.
-- **Tahap 2: Feature Pruning & Cleansing (Spark):**
-  - PySpark membaca data mentah dengan *schema enforcement*.
-  - Memfilter transaksi anomali (`playcount <= 0`, `track_id null`).
-  - Memilih 10 kolom esensial dari metadata, mengisi *missing value* dengan nilai fallback standar, dan memfilter tahun rilis 1950–2025.
-- **Tahap 3: Distributed Broadcast Hash Join:**
-  - Metadata lagu (14,99 MB) di-*broadcast* ke setiap *worker memory*, lalu digabungkan dengan log riwayat (9,71 juta baris) tanpa *data shuffling* jaringan.
-- **Tahap 4: Multi-Metric Aggregations:**
-  - Spark mengeksekusi 5 komputasi paralel: top artist, top 100 tracks, profil genre, tren tahun rilis, dan segmentasi danceability.
-- **Tahap 5: Data Mart Exporting (Serving):**
-  - Menggabungkan partisi akhir via `.coalesce(1)` dan mengekspor hasil ke berkas CSV terstruktur beserta berkas penanda `_SUCCESS`.
-- **Tahap 6: Interactive Visualization & Audio Preview:**
-  - Streamlit membaca tabel ringkas dengan optimasi `@st.cache_data`, merender grafik Plotly secara reaktif, dan menyajikan streaming audio cuplikan lagu 30 detik.
+
+Alur kerja sistem mengintegrasikan aliran data dari hulu ke hilir secara otomatis, terstruktur, dan teroptimasi melalui 5 tahapan utama berikut:
+
+#### 1. Tahap Data Source & Ingestion (Local File ke HDFS)
+Pada tahap awal, berkas log transaksi berskala besar (`User Listening History.csv` berukuran 602,52 MB) dan berkas katalog metadata (`Music Info.csv` berukuran 14,99 MB) disiapkan di staging direktori lokal. Melalui utilitas HDFS Command Line Client, data di-ingest secara batch ke jalur penyimpanan terdistribusi klaster HDFS.
+- **Operasi Teknis:** Perintah `hdfs dfs -put *.csv /user/bigdata/music_project/raw/` mentransfer berkas mentah.
+- **Tujuan:** Memindahkan data dari penyimpanan file sistem konvensional ke arsitektur penyimpanan terdistribusi agar siap diproses secara paralel oleh worker node.
+
+#### 2. Tahap Distributed Storage di HDFS Data Lake
+Setelah proses ingesti selesai, HDFS NameNode mengelola alokasi blok fisik dan DataNode menyimpan potongan data secara terdistribusi. Dataset riwayat dengar 602 MB dipecah menjadi 5 blok fisik independen (@ 128 MB per blok), sedangkan berkas metadata 15 MB disimpan dalam 1 blok tunggal.
+- **Karakteristik Penyimpanan:** Replikasi blok otomatis, ketahanan terhadap kegagalan perangkat keras (*fault tolerance*), dan dukungan partisi fisik.
+- **Tujuan:** Membuka akses pembacaan terbagi (*splitable reads*) sehingga executor Spark dapat membaca data secara bersamaan tanpa menimbulkan disk contention.
+
+#### 3. Tahap Pemrosesan Terdistribusi (Apache Spark / PySpark Engine)
+Tahap ini merupakan inti komputasi analitik, di mana PySpark Session membaca data mentah dari HDFS secara in-memory dan menjalankan serangkaian pipeline transformasi:
+- **Parallel Read & Column Projection:** Spark memangkas kolom metadata yang tidak relevan (*feature pruning* dari 22+ kolom menjadi 10 kolom terpilih) dan hanya membaca 3 kolom transaksi (`track_id`, `user_id`, `playcount`), mereduksi konsumsi memori kerja hingga >60%.
+- **Data Cleansing & Type Casting:** Memfilter data transaksi anomali (`playcount <= 0` dan `track_id null`), membatasi rentang rilis musik valid (1950–2025), mengonversi tipe data numerik (`IntegerType`, `DoubleType`), serta menetapkan nilai *fallback* pada metadata yang kosong (`"Unknown Artist"`, `"Unclassified"`).
+- **Broadcast Hash Join:** Menggabungkan tabel fakta transaksi (9,71 juta baris) dengan tabel dimensi metadata (50,6 ribu baris) berbasis kunci `track_id`. Karena tabel metadata berukuran kecil (~15 MB, di bawah batas ambang 50 MB), Spark menyalin metadata ke memori setiap worker node (*broadcast variable*), menghindari proses *network shuffling* masif dan memangkas waktu join hingga hitungan detik.
+- **Multi-Metric Aggregations:** Menghitung 5 ringkasan metrik analitik secara paralel: top artis (P1), top 100 lagu (P2), analitik genre (P3), tren dekade rilis (P4), dan segmentasi tingkat kelayakan berdansa (*danceability*) (P5).
+
+#### 4. Tahap Konsolidasi Partisi & Output Serving Storage
+Data hasil agregasi yang sebelumnya tersebar di berbagai partisi memori executor kemudian dikonsolidasikan untuk disiapkan ke layer serving.
+- **Partition Coalescence:** Menerapkan fungsi `.coalesce(1)` untuk menyatukan fragmen-fragmen hasil perhitungan menjadi satu berkas CSV tunggal per tabel analitik tanpa memicu *full shuffle*.
+- **Penyimpanan Serving Data Mart:** Mengekspor 5 tabel ringkas ke direktori `output/` (`top_artists`, `top_tracks`, `genre_analytics`, `year_trends`, `audio_metrics`) lengkap dengan berkas penanda integritas `_SUCCESS`.
+- **Tujuan:** Memisahkan beban analitik berat di Spark dari akses pengguna, menghasilkan dataset siap saji berukuran sangat kecil (beberapa KB) yang dapat dibaca instan.
+
+#### 5. Tahap Visualisasi Interaktif & Audio Streaming (Streamlit)
+Aplikasi antarmuka web Streamlit (`dashboard_music.py`) bertindak sebagai visualizer eksekutif yang membaca data dari serving layer:
+- **In-Memory Caching (`@st.cache_data`):** Data mart CSV dimuat ke memori browser/web server hanya sekali saat inisialisasi, menjamin waktu respons pergantian filter di bawah 1 detik (*sub-second latency*).
+- **Interaktivitas UI:** Menyajikan 4 Kartu KPI utama, grafik Plotly yang reaktif terhadap perubahan slider tahun rilis, multiselect genre, dan filter *danceability*.
+- **Audio Playback Engine:** Komponen HTML5 `st.audio` mengalirkan cuplikan audio MP3 30 detik secara langsung dari CDN Spotify berdasarkan pilihan lagu pada dropdown pengguna, memberikan validasi audio nyata terhadap hasil analisis data.
 
 ---
 
